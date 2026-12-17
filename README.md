@@ -33,6 +33,7 @@ Status: **0.1.0**, running daily in one home on Home Assistant 2026.11. Issues a
 | [`kit_reminder_row`](docs/components.md#kit_reminder_row) | list `sensor.*` | One spoken reminder (text, next time · repeat · speaker); tap deletes after a confirm |
 | [`kit_stats`](docs/components.md#kit_stats) | (list of sensors) | 2–3 numbers side by side (power, energy, speed) |
 | [`kit_spacer`](docs/components.md#kit_spacer) | none | Invisible space above a fixed footer bar |
+| [`kit-chat-card`](docs/components.md#kit-chat-card-javascript-card) | (Assist pipeline or agent) | Full-page chat with Home Assistant Assist: streamed replies, conversation kept across turns, suggestions, "New chat". A small JavaScript card, not a button-card template |
 | [`kit_tile`](docs/components.md#kit_tile) | any | Base tile every component extends |
 | [`kit_button`](docs/components.md#kit_button) | any | Round 44 px action button used inside components |
 
@@ -90,6 +91,11 @@ Without Python: paste the contents of every file in `templates/` under one `butt
          filename: dashboards/glass.yaml
    ```
 4. Later changes to the YAML show after a browser refresh (no restart).
+
+### 3b. Chat page (optional, `kit-chat-card`)
+1. Copy [`cards/kit-chat-card.js`](cards/kit-chat-card.js) to `/config/www/kit/kit-chat-card.js` (File editor). If `/config/www` did not exist before, restart Home Assistant once so `/local/` is served.
+2. Settings → Dashboards → ⋮ → Resources → Add resource: `/local/kit/kit-chat-card.js?v=1`, type **JavaScript module**. Bump `?v=` after each update.
+3. New dashboard → one **panel** view with `type: custom:kit-chat-card` (options in [docs/components.md](docs/components.md#kit-chat-card-javascript-card)). Non-admin users can use it.
 
 ### 4. Pop-ups and footer (bubble-card)
 - A pop-up is a `custom:bubble-card` with `card_type: pop-up` and a `hash` (e.g. `"#heating"`); a tile opens it with `tap_action: {action: navigate, navigation_path: "#heating"}`.

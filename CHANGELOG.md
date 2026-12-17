@@ -4,6 +4,9 @@ All notable changes to this kit. Versions follow [Semantic Versioning](https://s
 
 ## [Unreleased]
 
+### Added (cards)
+- `kit-chat-card` (`cards/kit-chat-card.js`): full-page glass chat with Home Assistant Assist (pipeline with streamed replies, or a conversation agent), conversation id kept across turns, suggestions, New chat. First JavaScript card in the kit; plain ES2017, no dependencies.
+
 ### Fixed
 - `kit_schedule` editor: taps on touch screens (iPhone/iPad) did nothing because button-card cancels `touchend`; the editor now keeps touch events to itself.
 

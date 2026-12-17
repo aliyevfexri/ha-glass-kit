@@ -442,6 +442,39 @@ template: kit_spacer
 grid_options: {columns: 12, rows: auto}
 ```
 
+## kit-chat-card (JavaScript card)
+Full-page chat with Home Assistant **Assist**, in the glass look. File [`cards/kit-chat-card.js`](../cards/kit-chat-card.js) (no dependencies, no network access of its own; it uses the frontend's websocket as the signed-in user, so non-admin users work). Install: README step 3b. Put it alone in a `type: panel` view.
+
+- With a pipeline (`pipeline_id`, or none = the preferred pipeline) it runs `assist_pipeline/run` from the intent stage to the intent stage: the reply streams in, and the pipeline's "prefer handling commands locally" and its agent's device control apply exactly as in HA's own Assist dialog.
+- With `agent_id` it calls `conversation/process` (whole reply at once).
+- The conversation id is kept across turns; the transcript survives page changes for the browser tab (sessionStorage, per user and per pipeline/agent, dropped after 6 h unused). "New chat" starts over. `<think>` blocks from reasoning models are removed. Replies get light markdown (bold, lists, code, links); everything is escaped first.
+
+| Option | Default | What |
+|---|---|---|
+| `pipeline_id` | preferred pipeline | Assist pipeline id (Developer tools → Assist, or `assist_pipeline/pipeline/list`) |
+| `agent_id` | – | Conversation agent (`conversation.*`) instead of a pipeline |
+| `language` | agent default | Only with `agent_id` |
+| `title`, `subtitle`, `icon` | Assistant, Home Assistant Assist, `mdi:robot-happy-outline` | Header |
+| `placeholder`, `empty_text` | Message, Ask a question or give a command. | Input hint, text on an empty chat |
+| `suggestions` | – | List of prompts shown as buttons on an empty chat |
+
+Height: fills the view below the top bar; override with the CSS variable `--kit-chat-height`.
+
+```yaml
+views:
+  - title: Chat
+    path: chat
+    type: panel
+    theme: glass
+    cards:
+      - type: custom:kit-chat-card
+        title: Assistant
+        pipeline_id: 01abcdefghijklmnopqrstuvwx
+        suggestions:
+          - What is the temperature in the living room?
+          - Turn off all lights
+```
+
 ## kit_tile
 The base of every component: glass surface, slot grid, dimmed unavailable state. You can use it directly for a simple read-only tile, or extend it in your own template (see [new-component.md](new-component.md)).
 

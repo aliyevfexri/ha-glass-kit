@@ -7,6 +7,10 @@ All notable changes to this kit. Versions follow [Semantic Versioning](https://s
 ### Added (cards)
 - `kit-chat-card` (`cards/kit-chat-card.js`): full-page glass chat with Home Assistant Assist (pipeline with streamed replies, or a conversation agent), conversation id kept across turns, suggestions, New chat. First JavaScript card in the kit; plain ES2017, no dependencies.
 
+### Added (kit-chat-card 0.2.0)
+- Mic button (voice turns through the pipeline's STT and TTS; the reply is also spoken; option `voice: false` hides it).
+- 0.2.1: the mic always shows with a pipeline. Without an in-page microphone (not a secure context, e.g. the iOS app on `http://` LAN), it opens HA's own Assist (`assist` action, that pipeline, `start_listening`), which the mobile apps record natively.
+
 ### Fixed
 - `kit_schedule` editor: taps on touch screens (iPhone/iPad) did nothing because button-card cancels `touchend`; the editor now keeps touch events to itself.
 

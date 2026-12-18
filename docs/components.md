@@ -457,6 +457,7 @@ Full-page chat with Home Assistant **Assist**, in the glass look. File [`cards/k
 | `title`, `subtitle`, `icon` | Assistant, Home Assistant Assist, `mdi:robot-happy-outline` | Header |
 | `placeholder`, `empty_text` | Message, Ask a question or give a command. | Input hint, text on an empty chat |
 | `suggestions` | – | List of prompts shown as buttons on an empty chat |
+| `voice` | `true` with a pipeline | Mic button: tap, speak, the pipeline runs STT → agent → TTS (`assist_pipeline/run` from the `stt` stage, 16 kHz PCM over the websocket, server-side end-of-speech detection; tap again to stop). The heard text and the reply appear in the chat, and the reply is spoken. Needs STT/TTS set on the pipeline. Recording in the page needs a secure context (https); on plain http, e.g. the iOS app on the LAN address, the mic opens HA's own Assist with the same pipeline and starts listening. `false` hides it |
 
 Height: fills the view below the top bar; override with the CSS variable `--kit-chat-height`.
 

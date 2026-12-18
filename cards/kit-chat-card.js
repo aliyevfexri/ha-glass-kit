@@ -13,6 +13,7 @@
  *   subtitle: Local model
  *   placeholder: Ask anything
  *   suggestions: ["What is the weather?", "Turn on the kitchen lights"]
+ *   voice: false                 # optional, hide the mic (shown by default when the pipeline is used)
  *
  * With a pipeline the reply streams in (assist_pipeline/run, intent stage only, so the pipeline's
  * "prefer local intents" and device control apply exactly as in HA's own Assist dialog).
@@ -24,7 +25,7 @@
 (function () {
   "use strict";
 
-  var VERSION = "0.1.0";
+  var VERSION = "0.2.1";
   var STORE_PREFIX = "kit-chat:";
   var STORE_MAX_AGE_MS = 6 * 60 * 60 * 1000; // forget a transcript after 6 h without use
   var MAX_MESSAGES = 60;
@@ -156,7 +157,11 @@
     "textarea:focus{border-color:var(--kit-accent,#0a84ff)}" +
     ".send{flex:none;width:44px;height:44px;border-radius:50%;border:none;background:var(--kit-accent,#0a84ff);color:#fff;display:flex;align-items:center;justify-content:center}" +
     ".send:disabled{opacity:0.4;cursor:default}" +
-    ".send ha-icon{--mdc-icon-size:22px}";
+    ".send ha-icon{--mdc-icon-size:22px}" +
+    ".mic{flex:none;width:44px;height:44px;border-radius:50%;border:1px solid rgba(255,255,255,0.25);background:rgba(255,255,255,0.08);color:#fff;display:flex;align-items:center;justify-content:center}" +
+    ".mic:disabled{opacity:0.4;cursor:default}.mic ha-icon{--mdc-icon-size:22px}" +
+    ".mic.rec{background:#ff3b30;border-color:#ff3b30;animation:kitpulse 1.2s ease-in-out infinite}" +
+    "@keyframes kitpulse{0%,100%{box-shadow:0 0 0 0 rgba(255,59,48,0.6)}50%{box-shadow:0 0 0 10px rgba(255,59,48,0)}}";
 
   function KitChatCard() {
     return Reflect.construct(HTMLElement, [], KitChatCard);
@@ -320,6 +325,9 @@
     html += "</div>" +
       '<div class="bar glass"><textarea rows="1" placeholder="' + esc(placeholder) + '"' +
       (this._busy ? " disabled" : "") + "></textarea>" +
+      (this._voiceOk() ? '<button class="mic' + (this._rec ? " rec" : "") + '" id="mic" title="' +
+        (this._rec ? "Stop" : "Speak") + '"' + (this._busy && !this._rec ? " disabled" : "") +
+        '><ha-icon icon="' + (this._rec ? "mdi:stop" : "mdi:microphone") + '"></ha-icon></button>' : "") +
       '<button class="send" id="send" title="Send"' + (this._busy ? " disabled" : "") +
       '><ha-icon icon="mdi:arrow-up"></ha-icon></button></div></div>';
 
@@ -338,6 +346,12 @@
     });
     this._root.getElementById("send").addEventListener("click", function () {
       self._send(ta.value);
+    });
+    var micBtn = this._root.getElementById("mic");
+    if (micBtn) micBtn.addEventListener("click", function () {
+      if (self._rec) self._stopRec(true);
+      else if (self._micInPage()) self._listen();
+      else self._nativeAssist();
     });
     this._root.getElementById("new").addEventListener("click", function () {
       self._newChat();
@@ -402,7 +416,8 @@
     this._busy = false;
     this._save();
     this._render();
-    this._focus();
+    if (!this._voiceTurn) this._focus(); // no keyboard pop-up after a spoken turn
+    this._voiceTurn = false;
   };
 
   KitChatCard.prototype._send = function (raw) {
@@ -501,6 +516,188 @@
             done = true;
             self._finish(reply, null, "Error: " + ((e && e.message) || "could not start Assist"));
           }
+        }
+      );
+  };
+
+  // ---- Voice: tap the mic, speak; the pipeline's STT -> conversation -> TTS run like HA's own
+  // Assist dialog (assist_pipeline/run from the stt stage, 16 kHz 16-bit mono PCM over the websocket).
+  KitChatCard.prototype._voiceOk = function () {
+    var c = this._config || {};
+    // Always show the mic with a pipeline. Without an in-page microphone (plain http, e.g. the
+    // iOS app on the LAN address), it hands over to HA's own Assist (native in the mobile apps).
+    return !(c.voice === false || this._target().kind !== "pipeline");
+  };
+
+  KitChatCard.prototype._micInPage = function () {
+    return !!(window.isSecureContext && navigator.mediaDevices && navigator.mediaDevices.getUserMedia &&
+      (window.AudioContext || window.webkitAudioContext));
+  };
+
+  KitChatCard.prototype._nativeAssist = function () {
+    var t = this._target();
+    var action = { action: "assist", start_listening: true };
+    if (t.id) action.pipeline_id = t.id;
+    this.dispatchEvent(new CustomEvent("hass-action", {
+      bubbles: true, composed: true,
+      detail: { config: { tap_action: action }, action: "tap" }
+    }));
+  };
+
+  var SILENT_WAV = "data:audio/wav;base64,UklGRiQAAABXQVZFZm10IBAAAAABAAEAQB8AAIA+AAACABAAZGF0YQAAAAA=";
+
+  KitChatCard.prototype._stopRec = function (sendEnd) {
+    var r = this._recState;
+    this._recState = null;
+    this._rec = false;
+    if (!r) return;
+    try { if (r.proc) r.proc.disconnect(); } catch (e) { /* ignore */ }
+    try { if (r.src) r.src.disconnect(); } catch (e) { /* ignore */ }
+    try { if (r.stream) r.stream.getTracks().forEach(function (t) { t.stop(); }); } catch (e) { /* ignore */ }
+    try { if (r.ctx) r.ctx.close(); } catch (e) { /* ignore */ }
+    if (sendEnd && r.handler != null) {
+      try { this._hass.connection.socket.send(new Uint8Array([r.handler])); } catch (e) { /* ignore */ }
+    }
+    this._render();
+  };
+
+  KitChatCard.prototype._listen = function () {
+    if (this._busy || !this._hass) return;
+    var self = this;
+    var t = this._target();
+    // Unlock audio playback inside the tap (iOS needs a user gesture before Audio.play()).
+    if (!this._audio) this._audio = new Audio();
+    try { this._audio.src = SILENT_WAV; var p0 = this._audio.play(); if (p0 && p0.catch) p0.catch(function () {}); } catch (e) { /* ignore */ }
+    var AC = window.AudioContext || window.webkitAudioContext;
+    var ctx = new AC();
+    if (ctx.resume) ctx.resume();
+    var r = { ctx: ctx, handler: null, queue: [], stream: null };
+    this._recState = r;
+    this._rec = true;
+    this._voiceTurn = true;
+    this._busy = true;
+    this._render();
+
+    var reply = null;
+    var streamed = "";
+    var done = false;
+    var unsub = null;
+    var stop = function () {
+      done = true;
+      if (unsub) { try { unsub(); } catch (e) { /* closed */ } unsub = null; }
+    };
+    var fail = function (text) {
+      if (self._recState === r) self._stopRec(false);
+      stop();
+      if (!reply) {
+        reply = { role: "assistant", text: "", pending: true, started: Date.now() };
+        self._messages.push(reply);
+      }
+      self._finish(reply, null, text);
+    };
+    var sendPcm = function (int16) {
+      var buf = new Uint8Array(1 + int16.byteLength);
+      buf[0] = r.handler;
+      buf.set(new Uint8Array(int16.buffer), 1);
+      try { self._hass.connection.socket.send(buf); } catch (e) { /* ignore */ }
+    };
+
+    navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: true } }).then(
+      function (stream) {
+        if (self._recState !== r) { stream.getTracks().forEach(function (tr) { tr.stop(); }); return; }
+        r.stream = stream;
+        r.src = ctx.createMediaStreamSource(stream);
+        r.proc = ctx.createScriptProcessor(4096, 1, 1);
+        var ratio = ctx.sampleRate / 16000;
+        r.proc.onaudioprocess = function (ev) {
+          if (self._recState !== r) return;
+          var inp = ev.inputBuffer.getChannelData(0);
+          var n = Math.floor(inp.length / ratio);
+          var out = new Int16Array(n);
+          for (var i = 0; i < n; i++) {
+            var v = inp[Math.floor(i * ratio)];
+            v = v < -1 ? -1 : v > 1 ? 1 : v;
+            out[i] = v < 0 ? v * 0x8000 : v * 0x7fff;
+          }
+          if (r.handler == null) r.queue.push(out);
+          else sendPcm(out);
+        };
+        r.src.connect(r.proc);
+        r.proc.connect(ctx.destination);
+      },
+      function (e) {
+        fail("Microphone not available: " + ((e && e.message) || "permission denied"));
+      }
+    );
+
+    var run = {
+      type: "assist_pipeline/run",
+      start_stage: "stt",
+      end_stage: "tts",
+      input: { sample_rate: 16000 },
+      conversation_id: this._conversationId || null
+    };
+    if (t.id) run.pipeline = t.id;
+    this._hass.connection
+      .subscribeMessage(function (ev) {
+        if (done) return;
+        var d = (ev && ev.data) || {};
+        if (ev.type === "run-start") {
+          r.handler = d.runner_data && d.runner_data.stt_binary_handler_id;
+          if (r.handler == null) return fail("Error: this assistant has no speech-to-text");
+          while (r.queue.length) sendPcm(r.queue.shift());
+        } else if (ev.type === "stt-vad-end") {
+          if (self._recState === r) self._stopRec(true);
+        } else if (ev.type === "stt-end") {
+          if (self._recState === r) self._stopRec(true);
+          var heard = String((d.stt_output && d.stt_output.text) || "").replace(/^\s+|\s+$/g, "");
+          if (!heard) { stop(); self._busy = false; self._render(); return; }
+          self._messages.push({ role: "user", text: heard });
+          reply = { role: "assistant", text: "", pending: true, started: Date.now() };
+          self._messages.push(reply);
+          self._save();
+          self._render();
+          self._tick();
+        } else if (ev.type === "intent-progress" && d.chat_log_delta && reply) {
+          var delta = d.chat_log_delta;
+          if (delta.role === "assistant" && streamed && !/\n$/.test(streamed)) streamed += "\n\n";
+          if (typeof delta.content === "string") {
+            streamed += delta.content;
+            reply.text = stripThink(streamed);
+            if (reply.text) self._updateStreaming(reply);
+          }
+        } else if (ev.type === "intent-end" && reply) {
+          var out = d.intent_output || {};
+          if (out.conversation_id) self._conversationId = out.conversation_id;
+          reply.final = stripThink(self._speech(out.response)) || reply.text;
+          reply.text = reply.final;
+          self._updateStreaming(reply);
+        } else if (ev.type === "tts-end") {
+          var url = d.tts_output && d.tts_output.url;
+          if (url && self._audio) {
+            try {
+              self._audio.src = url.indexOf("http") === 0 ? url : self._hass.hassUrl(url);
+              var p1 = self._audio.play();
+              if (p1 && p1.catch) p1.catch(function () {});
+            } catch (e) { /* ignore */ }
+          }
+        } else if (ev.type === "error") {
+          var code = d.code || "";
+          fail(code === "stt-no-text-recognized" ? "Didn't catch that, try again." :
+            "Error: " + (d.message || code || "pipeline failed"));
+        } else if (ev.type === "run-end") {
+          if (self._recState === r) self._stopRec(false);
+          stop();
+          if (reply) self._finish(reply, reply.final || reply.text);
+          else { self._busy = false; self._render(); }
+        }
+      }, run)
+      .then(
+        function (u) {
+          if (done) { try { u(); } catch (e) { /* ignore */ } } else unsub = u;
+        },
+        function (e) {
+          if (!done) fail("Error: " + ((e && e.message) || "could not start Assist"));
         }
       );
   };
